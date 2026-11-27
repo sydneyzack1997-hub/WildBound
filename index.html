@@ -102,6 +102,10 @@ nav button[aria-current=page]{color:var(--sunink)}
 .wx>div{flex:0 0 118px;scroll-snap-align:start;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .wx b{display:block;font-size:22px;white-space:nowrap}.wx small{display:block;font-size:13px;color:var(--mute);line-height:1.3}
 .alert{background:var(--sun);color:#fff;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-weight:650;font-size:15px}
+.trip{display:flex;gap:12px;align-items:flex-start}
+.trip .badge{flex:none;font-size:13px;font-weight:700;border-radius:999px;padding:3px 10px;color:#fff;background:var(--green)}
+.trip .badge.part{background:var(--mute)}
+.trip small{display:block;color:var(--mute);font-size:13px}
 .idr{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
 .idr div{display:flex;justify-content:space-between;gap:8px;font-size:15px;padding:2px 0}
 .idr i{color:var(--mute)}.idr .pct{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}
@@ -134,6 +138,7 @@ nav button[aria-current=page]{color:var(--sunink)}
   <div class="row">
     <button class="primary grow" id="gpsBtn">Start GPS</button>
     <button class="grow" id="simBtn">Simulate walk</button>
+    <button class="grow" id="finBtn">Finish hike</button>
     <button class="grow" id="resetBtn">Reset hike</button>
   </div>
   <p class="note" id="gpsNote">GPS works with no cell service. It stays off until you turn it on, so it doesn't drain your battery.</p>
@@ -191,11 +196,14 @@ nav button[aria-current=page]{color:var(--sunink)}
     <label class="btn primary grow">Import GPX file<input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" id="gpxIn"></label>
   </div>
   <p class="note">Works with standard GPX files from AllTrails (free export), Maricopa County Parks, Gaia, CalTopo, and similar apps. Tracks, routes, and waypoints are all read.</p>
+  <h3>My hikes</h3>
+  <p class="note" id="histSum" style="margin-top:0"></p>
+  <div id="histList"></div>
   <h3>Plant ID</h3>
   <div class="card">
     <p style="margin:0 0 8px">Identify plants from your Journal photos with Pl@ntNet. It's free, up to 500 IDs per day.</p>
     <label class="f" for="pnKey">Your Pl@ntNet API key</label>
-    <div class="row"><input type="text" id="pnKey" class="grow" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste key here"><button id="pnSave">Save</button></div>
+    <div class="row"><input type="text" id="pnKey" class="grow" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste key here"><button id="pnSave">Save</button><button id="pnTest">Test key</button></div>
     <p class="note" id="pnNote">Your key is saved only on this phone, never in the app's public files.</p>
   </div>
   <h3>Satellite maps</h3>
@@ -247,7 +255,7 @@ const SPECIES=[
 {id:'wash',name:'Desert wash',sci:'Arroyo',kind:'Land',hab:'Low ground',fact:'Washes are dry riverbeds that can fill with fast floodwater in minutes during monsoon storms, even when it isn\'t raining where you are.',more:'Washes are wildlife highways. More plants grow along them because water soaks in after storms. Look for animal tracks in the soft sand.',tip:'Never cross a flowing wash on foot or by car. Turn around, don\'t drown.',safety:true},
 {id:'petro',name:'Petroglyphs',sci:'Rock art',kind:'History',hab:'White Tank Mountains',fact:'The White Tank Mountains have hundreds of petroglyphs, made by pecking through the dark desert varnish on boulders to reveal the lighter rock underneath.',more:'Most are credited to the Hohokam people, who farmed the Phoenix valleys for over a thousand years and built canals that are still used as routes for modern canals. The White Tank Waterfall Trail passes a cluster of decorated boulders.',tip:'Look, photograph, never touch. Skin oils damage rock art that has lasted for centuries.',safety:false}
 ];
-const RANKS=[[0,'Trail Rookie'],[100,'Wash Walker'],[250,'Desert Scout'],[450,'Canyon Tracker'],[700,'Sonoran Naturalist']];
+const RANKS=[[0,'Trail Rookie'],[100,'Wash Walker'],[250,'Desert Scout'],[450,'Canyon Tracker'],[700,'Sonoran Naturalist'],[1000,'Mountain Ranger'],[1500,'Trail Guardian'],[2500,'Desert Legend']];
 const CHECK=['Pack more water than you think you need','Tell someone your trail and when you\'ll be back','Download your trail here before you leave Wi-Fi','Charge your phone, and bring a hat and sunscreen','Plan to finish before the hottest part of the day'];
 const $=s=>document.getElementById(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -305,18 +313,20 @@ const mi=m=>(m/1609.34).toFixed(2)+' mi';
 const ft=m=>Math.round(m*3.281).toLocaleString()+' ft';
 
 /* ---------- hike state ---------- */
-let pos=null,track=[],progress=0,watchId=null,simTimer=null,lastFix=0,offRoute=false;
-function resetHike(){stopAll();view={k:1,c:null};pos=null;track=[];progress=0;offRoute=false;drawMap();stats();setStatus('GPS off')}
+let pos=null,track=[],progress=0,watchId=null,simTimer=null,lastFix=0,offRoute=false,hike={start:0,discs:[],saved:false,dist:0};
+function resetHike(){stopAll();view={k:1,c:null};hike={start:0,discs:[],saved:false,dist:0};pos=null;track=[];progress=0;offRoute=false;drawMap();stats();setStatus('GPS off')}
 
 function onPos(ll,acc,src,dtSec){
   pos={ll,acc,src};
+  if(src==='gps'&&!hike.start)hike.start=Date.now();
   const last=track[track.length-1];
-  if(!last||hav(last,ll)>4)track.push(ll);
+  if(!last||hav(last,ll)>4){if(last&&src==='gps'&&(!acc||acc<40))hike.dist+=hav(last,ll);track.push(ll)}
   const t=T(),s=snap(t,ll,progress);
   if(s){offRoute=s.d>45;if(!offRoute&&s.along>progress&&(!s.jump||s.d<15))progress=s.along}
   drain(dtSec);
   const vis=S.visited[t.id]||(S.visited[t.id]=[]);
   t.spots.forEach((sp,i)=>{if(!vis.includes(i)&&hav(ll,sp.ll)<30){vis.push(i);discover(sp.sp,t)}});
+  if(src==='gps'&&hike.start&&!hike.saved&&progress>=t.total*.95)saveTrip(true);
   setStatus(offRoute?'Off trail: '+Math.round(s.d)+' m from route':(src==='sim'?'Simulated walk':'GPS on'+(acc?' · ±'+Math.round(acc)+' m':'')),offRoute);
   drawMap();stats();
 }
@@ -331,10 +341,10 @@ function startGPS(){
     const now=Date.now(),dt=lastFix?Math.min(120,(now-lastFix)/1000):0;lastFix=now;
     onPos([p.coords.latitude,p.coords.longitude],p.coords.accuracy,'gps',dt);
   },e=>{
+    if(e.code!==1){setStatus('Weak GPS signal. Still trying…');return}
     stopGPS();
     if(e.code===1){setStatus('Location blocked');$('gpsNote').textContent=framed?'This preview can\'t use your location. Install Wildbound on your phone (see the Trails tab) to use live GPS. Simulate walk works here.':'Location permission is off. On iPhone, go to Settings › Privacy & Security › Location Services › Safari Websites and choose "While Using".'}
-    else{setStatus('No GPS fix yet');toast('No GPS signal. Try again in an open area.')}
-  },{enableHighAccuracy:true,maximumAge:5000,timeout:30000});
+  },{enableHighAccuracy:true,maximumAge:5000});
   $('gpsBtn').textContent='Stop GPS';$('gpsBtn').classList.add('on');
 }
 function stopGPS(){if(watchId!=null){try{navigator.geolocation.clearWatch(watchId)}catch(e){}}watchId=null;lastFix=0;$('gpsBtn').textContent='Start GPS';$('gpsBtn').classList.remove('on')}
@@ -342,11 +352,36 @@ function startSim(){
   if(simTimer){stopSim();return}
   stopGPS();
   const t=T();let d=progress>=t.total-1?0:progress;if(d===0){track=[];progress=0;S.visited[t.id]=[]}
-  simTimer=setInterval(()=>{d+=14;if(d>=t.total){d=t.total;onPos(t.at(d),5,'sim',25);stopSim();toast('Trail complete! +50 XP');S.xp+=50;save();rank();return}onPos(t.at(d),5,'sim',25)},300);
+  simTimer=setInterval(()=>{d+=14;if(d>=t.total){d=t.total;onPos(t.at(d),5,'sim',25);stopSim();toast('Practice walk complete! Real GPS hikes are saved to My hikes');return}onPos(t.at(d),5,'sim',25)},300);
   $('simBtn').textContent='Pause walk';$('simBtn').classList.add('on');
 }
 function stopSim(){clearInterval(simTimer);simTimer=null;$('simBtn').textContent='Simulate walk';$('simBtn').classList.remove('on')}
 function stopAll(){stopGPS();stopSim()}
+
+/* ---------- hike history ---------- */
+const dur=ms=>{const m=Math.max(1,Math.round(ms/60000));return m<60?m+' min':Math.floor(m/60)+' hr '+(m%60?m%60+' min':'')};
+function saveTrip(done){
+  const t=T();if(!hike.start||hike.saved)return;
+  const rec={id:'h'+Date.now(),trail:t.id,name:t.name,start:hike.start,end:Date.now(),dist:Math.max(hike.dist,progress),pct:Math.min(100,Math.round(progress/t.total*100)),done,discs:hike.discs.slice()};
+  S.trips=S.trips||[];const first=done&&!S.trips.some(x=>x.trail===t.id&&x.done);
+  const parts=[['Distance ('+mi(rec.dist)+')',Math.round(rec.dist/1609.34*20)]];if(done)parts.push(['Trail completed',50]);if(first)parts.push(['First time finishing this trail',50]);
+  rec.xp=parts.reduce((a,p)=>a+p[1],0);S.trips.unshift(rec);hike.saved=true;S.xp+=rec.xp;save();rank();histView();
+  $('sheet').innerHTML=`<span class="tag">${done?'Trail complete':'Hike saved'} · +${rec.xp} XP</span><h2>${esc(t.name)}</h2><div class="stats" style="margin:12px 0"><div class="stat"><small>Time</small><b>${dur(rec.end-rec.start)}</b></div><div class="stat"><small>Distance</small><b>${mi(rec.dist)}</b></div><div class="stat"><small>Trail done</small><b>${rec.pct}%</b></div><div class="stat"><small>Discoveries</small><b>${rec.discs.length}</b></div></div><div class="card" style="margin:0 0 10px">${parts.map(p=>`<div class="row" style="justify-content:space-between"><span>${esc(p[0])}</span><b>+${p[1]} XP</b></div>`).join('')}</div>${rec.discs.length?`<p>Found: ${esc(rec.discs.join(', '))} (XP already added when you found them)</p>`:''}<p class="note">Saved in Trails › My hikes.${done?' Remember to drink water and cool off.':''}</p><div class="row" style="margin-top:14px"><button class="primary grow" id="mClose">Done</button></div>`;
+  $('modal').classList.add('on');$('mClose').onclick=closeModal;
+}
+function histView(){
+  const L=S.trips||[];const done=L.filter(x=>x.done).length,miles=L.reduce((a,x)=>a+x.dist,0);
+  $('histSum').textContent=L.length?`${L.length} hike${L.length>1?'s':''} · ${done} trail${done!==1?'s':''} completed · ${mi(miles)} total`:'Hikes you record with GPS are saved here automatically when you reach the end of a trail. Tap Finish hike to save one early.';
+  $('histList').innerHTML=L.slice(0,50).map(x=>`<div class="card trip"><span class="badge${x.done?'':' part'}">${x.done?'✓ Done':esc(x.pct)+'%'}</span><div style="flex:1"><b>${esc(x.name)}</b><small>${esc(new Date(x.start).toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric',year:'numeric'}))} · ${esc(new Date(x.start).toLocaleTimeString([], {hour:'numeric',minute:'2-digit'}))}</small><small>${dur(x.end-x.start)} · ${mi(x.dist)}${x.discs.length?' · '+x.discs.length+' discover'+(x.discs.length>1?'ies':'y'):''}${x.xp?' · +'+x.xp+' XP':''}</small></div><button data-hrm="${esc(x.id)}" aria-label="Delete hike" style="min-height:36px;padding:4px 10px">✕</button></div>`).join('');
+  $('histList').querySelectorAll('[data-hrm]').forEach(b=>b.onclick=()=>{if(b.dataset.armed){S.trips=S.trips.filter(x=>x.id!==b.dataset.hrm);save();histView();trailsView()}else{b.dataset.armed=1;b.textContent='Delete?';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='✕'}},3000)}});
+}
+$('finBtn').onclick=()=>{
+  if(simTimer){toast('Practice walks aren\'t saved. Use GPS on the trail to record a hike');return}
+  if(!hike.start){toast('Tap Start GPS on the trail to record a hike');return}
+  if(hike.saved){toast('This hike is already saved');stopGPS();return}
+  if(hike.dist<30&&progress<30){stopGPS();hike={start:0,discs:[],saved:false,dist:0};toast('Too short to save. GPS is off');return}
+  saveTrip(progress>=T().total*.95);stopGPS();
+};
 
 /* ---------- hydration ---------- */
 let warned=false;
@@ -360,6 +395,7 @@ function discover(id,t){
   if(!sp){const left=SPECIES.filter(s=>!S.found[s.id]);sp=left[Math.floor(Math.random()*left.length)]||SPECIES[0]}
   const first=!S.found[sp.id];
   if(first){S.found[sp.id]={t:Date.now(),trail:t.name};S.xp+=25}else S.xp+=5;
+  if(hike.start&&!hike.discs.includes(sp.name))hike.discs.push(sp.name);
   if(simTimer){stopSim();resumeSim=true}
   save();rank();guide();
   showSpecies(sp,first?'New discovery · +25 XP':'Found again · +5 XP');
@@ -420,7 +456,8 @@ function stats(){
   $('sLen').textContent=mi(t.total);$('sDone').textContent=mi(progress);$('sLeft').textContent=mi(Math.max(0,t.total-progress));
   $('sDisc').textContent=(S.visited[t.id]||[]).length+' / '+t.spots.length;drawProf();
 }
-function rank(){let r=RANKS[0];RANKS.forEach(x=>{if(S.xp>=x[0])r=x});$('rankName').textContent=r[1];$('xp').textContent=S.xp+' XP'}
+function rank(){let r=RANKS[0];RANKS.forEach(x=>{if(S.xp>=x[0])r=x});const nx=RANKS.find(x=>x[0]>S.xp);const prev=$('rankName').textContent;$('rankName').textContent=r[1];$('xp').textContent=S.xp+' XP'+(nx?' · '+(nx[0]-S.xp)+' to next':'');if(prev&&prev!==r[1]&&booted)toast('Rank up! You are now a '+r[1])}
+let booted=false;
 
 /* ---------- views ---------- */
 function guide(){
@@ -431,7 +468,7 @@ function guide(){
 }
 function mini(t){const{f}=fit(t,64,64,8);return`<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M${t.P.map(f).map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join('L')}" fill="none" stroke="var(--sun)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`}
 function trailsView(){
-  $('trailList').innerHTML=TRAILS.map(t=>`<div class="card trail${t.id===S.active?' act':''}">${mini(t)}<div class="t"><b>${esc(t.name)}</b><small>${esc(t.place||'Imported')} · ${mi(t.total)} · ${esc(t.type)}${t.hasEle?' · '+ft(t.gain)+' climb':''}</small></div>${t.id===S.active?'<span class="note">Active</span>':`<button data-use="${esc(t.id)}">Use</button>`}${t.imported?`<button data-del="${esc(t.id)}" aria-label="Remove trail">✕</button>`:''}</div>`).join('');
+  $('trailList').innerHTML=TRAILS.map(t=>`<div class="card trail${t.id===S.active?' act':''}">${mini(t)}<div class="t"><b>${esc(t.name)}</b><small>${esc(t.place||'Imported')} · ${mi(t.total)} · ${esc(t.type)}${t.hasEle?' · '+ft(t.gain)+' climb':''}</small>${(()=>{const n=(S.trips||[]).filter(x=>x.trail===t.id&&x.done).length;return n?`<small style="color:var(--green);font-weight:650">✓ Completed ${n}×</small>`:''})()}</div>${t.id===S.active?'<span class="note">Active</span>':`<button data-use="${esc(t.id)}">Use</button>`}${t.imported?`<button data-del="${esc(t.id)}" aria-label="Remove trail">✕</button>`:''}</div>`).join('');
   $('trailList').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{S.active=b.dataset.use;save();resetHike();trailsView();go('map');loadWeather()});
   $('trailList').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{S.imported=S.imported.filter(t=>t.id!==b.dataset.del);if(S.active===b.dataset.del)S.active='tv';save();allTrails();trailsView();stats();drawMap()});
 }
@@ -521,7 +558,17 @@ $('wxBtn').onclick=()=>loadWeather(true);
 
 /* ---------- plant ID (Pl@ntNet) ---------- */
 const PLANT_MATCH=[['Carnegiea gigantea','saguaro'],['Parkinsonia','paloverde'],['Larrea tridentata','creosote'],['Cylindropuntia bigelovii','cholla'],['Fouquieria splendens','ocotillo'],['Prosopis','mesquite']];
-$('pnSave').onclick=()=>{S.plantKey=$('pnKey').value.trim();save();$('pnNote').textContent=S.plantKey?'Saved ✓ Your key stays only on this phone.':'Key removed.';runIdQueue()};
+const pnErr=async r=>{let m='';try{const t=await r.text();try{const j=JSON.parse(t);m=j.message||j.error||t}catch(_){m=t}}catch(_){}return`error ${r.status}${m?': '+String(m).slice(0,160):''}`};
+$('pnTest').onclick=async()=>{
+  const k=$('pnKey').value.trim().replace(/\s+/g,'');if(!k){$('pnNote').textContent='Paste your key first.';return}
+  if(framed){$('pnNote').textContent='Testing only works in the installed app.';return}
+  $('pnNote').textContent='Testing…';
+  try{const r=await fetch('https://my-api.plantnet.org/v2/quota/daily?api-key='+encodeURIComponent(k));
+    if(r.ok){S.plantKey=k;save();$('pnNote').textContent='Key works ✓ Saved. Plant ID is ready.';runIdQueue()}
+    else $('pnNote').textContent='Pl@ntNet said: '+await pnErr(r)+'. Key length: '+k.length+' characters. Site: '+location.host}
+  catch(e){$('pnNote').textContent='Couldn\'t reach Pl@ntNet ('+(e&&e.message||'network error')+'). Check Wi-Fi. If Wi-Fi is fine, Pl@ntNet may be blocking this site. Check Authorized domains: '+location.host}
+};
+$('pnSave').onclick=()=>{S.plantKey=$('pnKey').value.trim().replace(/\s+/g,'');save();$('pnNote').textContent=S.plantKey?'Saved ✓ Your key stays only on this phone.':'Key removed.';runIdQueue()};
 async function identify(o){
   if(!o.photo)return;
   if(!S.plantKey){toast('Add your free Pl@ntNet key on the Trails tab first');go('trails');return}
@@ -532,11 +579,11 @@ async function identify(o){
     const blob=await (await fetch(o.photo)).blob(),fd=new FormData();fd.append('images',blob,'photo.jpg');fd.append('organs','auto');
     const r=await fetch('https://my-api.plantnet.org/v2/identify/all?include-related-images=false&nb-results=3&lang=en&api-key='+encodeURIComponent(S.plantKey),{method:'POST',body:fd});
     if(r.status===404){o.idResult={t:Date.now(),list:[]}}
-    else if(!r.ok){o.idErr=r.status===401||r.status===403?'Pl@ntNet didn\'t accept your key. Check the key and your authorized domain.':r.status===429?'You\'ve used today\'s 500 free IDs. Try again tomorrow.':'Pl@ntNet had a problem. Try again later.'}
+    else if(!r.ok){const d=await pnErr(r);o.idErr=(r.status===401||r.status===403?'Pl@ntNet didn\'t accept your key':r.status===429?'You\'ve used today\'s 500 free IDs. Try again tomorrow':'Pl@ntNet had a problem')+' ('+d+')'}
     else{const j=await r.json();o.idResult={t:Date.now(),list:(j.results||[]).slice(0,3).map(x=>({sci:x.species?.scientificNameWithoutAuthor||'',common:(x.species?.commonNames||[])[0]||'',score:x.score||0}))};
       const top=o.idResult.list[0];if(top&&top.score>=.3){const m=PLANT_MATCH.find(([n])=>top.sci.startsWith(n));if(m&&!S.found[m[1]]){S.found[m[1]]={t:Date.now(),trail:o.trail||T().name};S.xp+=25;save();rank();guide();toast('Identified · new Field Guide discovery +25 XP')}}}
     o.idPending=false;
-  }catch(e){o.idPending=true;o.idErr='Couldn\'t connect. It will try again when you\'re online.'}
+  }catch(e){o.idPending=true;o.idErr='Couldn\'t connect to Pl@ntNet ('+(e&&e.message||'network error')+'). It will try again when you\'re online.'}
   o.idBusy=false;saveObs();obsView();
 }
 let idRunning=false;
@@ -594,8 +641,8 @@ $('gpsBtn').onclick=startGPS;$('simBtn').onclick=startSim;$('resetBtn').onclick=
 $('drinkBtn').onclick=()=>{S.water=Math.min(100,S.water+40);warned=false;save();water();toast('Nice. Keep sipping regularly.')};
 $('hotBtn').onclick=()=>{S.hot=!S.hot;save();water()};
 const ro=new ResizeObserver(()=>{drawMap();drawProf()});ro.observe($('mapFig'));
-function boot2(){allTrails();if(!TRAILS.find(t=>t.id===S.active))S.active='tv';satUI();rank();$('pnKey').value=S.plantKey||'';loadWeather();runIdQueue();water();guide();checklist();stats();drawMap();obsView()}
-openDB().then(async()=>{const s=await dget('state'),o=await dget('obs');if(s)S=Object.assign(S,s);if(o)OBS=o;boot2()});
+function boot2(){allTrails();if(!TRAILS.find(t=>t.id===S.active))S.active='tv';satUI();rank();histView();$('pnKey').value=S.plantKey||'';loadWeather();runIdQueue();water();guide();checklist();stats();drawMap();obsView()}
+openDB().then(async()=>{const s=await dget('state'),o=await dget('obs');if(s)S=Object.assign(S,s);if(o)OBS=o;boot2();booted=true});
 boot2();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 if(!framed&&'serviceWorker' in navigator&&location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}
