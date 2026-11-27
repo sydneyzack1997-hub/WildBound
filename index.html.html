@@ -98,6 +98,13 @@ nav button[aria-current=page]{color:var(--sunink)}
 .sheet .tag.safe{background:var(--sun)}
 .sheet h2{margin-top:10px}
 .sheet .sci{font-style:italic;color:var(--mute);margin:0 0 10px}
+.wx{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}
+.wx>div{flex:0 0 118px;scroll-snap-align:start;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:8px 10px}
+.wx b{display:block;font-size:22px;white-space:nowrap}.wx small{display:block;font-size:13px;color:var(--mute);line-height:1.3}
+.alert{background:var(--sun);color:#fff;border-radius:10px;padding:8px 12px;margin:0 0 10px;font-weight:650;font-size:15px}
+.idr{margin-top:8px;border-top:1px solid var(--line);padding-top:8px}
+.idr div{display:flex;justify-content:space-between;gap:8px;font-size:15px;padding:2px 0}
+.idr i{color:var(--mute)}.idr .pct{font-variant-numeric:tabular-nums;white-space:nowrap;font-weight:650}
 .tip{border-left:4px solid var(--sun);padding:6px 12px;background:var(--card);border-radius:0 10px 10px 0;margin:12px 0}
 .toast{position:fixed;left:50%;bottom:calc(90px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-weight:600;z-index:11;opacity:0;pointer-events:none;transition:opacity .25s;max-width:90vw;text-align:center}
 .toast.on{opacity:1}
@@ -130,6 +137,10 @@ nav button[aria-current=page]{color:var(--sunink)}
     <button class="grow" id="resetBtn">Reset hike</button>
   </div>
   <p class="note" id="gpsNote">GPS works with no cell service. It stays off until you turn it on, so it doesn't drain your battery.</p>
+  <div class="card" id="wxCard">
+    <div class="row" style="align-items:center;justify-content:space-between;margin-bottom:8px"><b>Weather near this trail</b><button id="wxBtn" style="min-height:36px;padding:6px 12px;font-size:14px">Refresh</button></div>
+    <div id="wxBody"><p class="note">Open the app on Wi-Fi to load the forecast.</p></div>
+  </div>
   <div class="water">
     <div class="row" style="align-items:center;justify-content:space-between"><b>Hydration</b><span id="wPct" class="note">100%</span></div>
     <div class="meter" id="wMeter"><i id="wBar" style="width:100%"></i></div>
@@ -167,6 +178,7 @@ nav button[aria-current=page]{color:var(--sunink)}
       <button class="primary grow" id="oSave">Save sighting</button>
     </div>
     <p class="note" id="oPhotoNote">On iPhone, Add photo lets you take a picture or choose one from Photos.</p>
+    <p class="note">Not sure what plant it is? Choose "not sure", add a photo, and save. With Plant ID set up, it identifies the plant right away on Wi-Fi, or later when you're back online.</p>
   </div>
   <div id="obsList"></div>
 </section>
@@ -179,6 +191,13 @@ nav button[aria-current=page]{color:var(--sunink)}
     <label class="btn primary grow">Import GPX file<input type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" id="gpxIn"></label>
   </div>
   <p class="note">Works with standard GPX files from AllTrails (free export), Maricopa County Parks, Gaia, CalTopo, and similar apps. Tracks, routes, and waypoints are all read.</p>
+  <h3>Plant ID</h3>
+  <div class="card">
+    <p style="margin:0 0 8px">Identify plants from your Journal photos with Pl@ntNet. It's free, up to 500 IDs per day.</p>
+    <label class="f" for="pnKey">Your Pl@ntNet API key</label>
+    <div class="row"><input type="text" id="pnKey" class="grow" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste key here"><button id="pnSave">Save</button></div>
+    <p class="note" id="pnNote">Your key is saved only on this phone, never in the app's public files.</p>
+  </div>
   <h3>Satellite maps</h3>
   <div class="card">
     <p style="margin:0 0 10px">Save satellite imagery for all your trails so it shows with no signal. It takes about 15–25 MB of space and a minute or two. Do this on Wi-Fi.</p>
@@ -408,17 +427,23 @@ function guide(){
   const n=Object.keys(S.found).length;$('gBar').style.width=(n/SPECIES.length*100)+'%';$('gCount').textContent=`${n} of ${SPECIES.length} discovered`;
   $('guide').innerHTML=SPECIES.map(s=>{const f=S.found[s.id];return`<button class="sp${f?' found':''}" data-sp="${s.id}"><span class="k">${f?'Discovered':esc(s.kind)}</span><b>${esc(s.name)}</b><span class="note">${esc(s.hab)}</span></button>`}).join('');
   $('guide').querySelectorAll('[data-sp]').forEach(b=>b.onclick=()=>showSpecies(spById(b.dataset.sp)));
-  $('oSp').innerHTML=SPECIES.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')+'<option value="other">Something else</option>';
+  $('oSp').innerHTML=SPECIES.map(s=>`<option value="${s.id}">${esc(s.name)}</option>`).join('')+'<option value="other">Something else / not sure</option>';
 }
 function mini(t){const{f}=fit(t,64,64,8);return`<svg viewBox="0 0 64 64" aria-hidden="true"><path d="M${t.P.map(f).map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join('L')}" fill="none" stroke="var(--sun)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`}
 function trailsView(){
   $('trailList').innerHTML=TRAILS.map(t=>`<div class="card trail${t.id===S.active?' act':''}">${mini(t)}<div class="t"><b>${esc(t.name)}</b><small>${esc(t.place||'Imported')} · ${mi(t.total)} · ${esc(t.type)}${t.hasEle?' · '+ft(t.gain)+' climb':''}</small></div>${t.id===S.active?'<span class="note">Active</span>':`<button data-use="${esc(t.id)}">Use</button>`}${t.imported?`<button data-del="${esc(t.id)}" aria-label="Remove trail">✕</button>`:''}</div>`).join('');
-  $('trailList').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{S.active=b.dataset.use;save();resetHike();trailsView();go('map')});
+  $('trailList').querySelectorAll('[data-use]').forEach(b=>b.onclick=()=>{S.active=b.dataset.use;save();resetHike();trailsView();go('map');loadWeather()});
   $('trailList').querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{S.imported=S.imported.filter(t=>t.id!==b.dataset.del);if(S.active===b.dataset.del)S.active='tv';save();allTrails();trailsView();stats();drawMap()});
 }
 function obsView(){
-  $('obsList').innerHTML=OBS.length?OBS.slice().reverse().map(o=>{const sp=spById(o.species);return`<div class="card obs">${o.photo?`<img src="${esc(o.photo)}" alt="">`:''}<div style="flex:1"><b>${esc(sp?sp.name:'Something else')}</b><small>${esc(new Date(o.t).toLocaleString())}${o.trail?' · '+esc(o.trail):''}${o.ll?' · '+o.ll[0].toFixed(5)+', '+o.ll[1].toFixed(5):''}</small><p style="margin:6px 0 0">${esc(o.note)}</p></div><button data-rm="${esc(o.id)}" aria-label="Delete sighting">✕</button></div>`}).join(''):'<p class="note">No sightings yet. Your first one is waiting out there.</p>';
+  $('obsList').innerHTML=OBS.length?OBS.slice().reverse().map(o=>{const sp=spById(o.species);return`<div class="card obs">${o.photo?`<img src="${esc(o.photo)}" alt="">`:''}<div style="flex:1"><b>${esc(sp?sp.name:'Something else')}</b><small>${esc(new Date(o.t).toLocaleString())}${o.trail?' · '+esc(o.trail):''}${o.ll?' · '+o.ll[0].toFixed(5)+', '+o.ll[1].toFixed(5):''}</small><p style="margin:6px 0 0">${esc(o.note)}</p>${o.photo?idHtml(o):''}</div><button data-rm="${esc(o.id)}" aria-label="Delete sighting">✕</button></div>`}).join(''):'<p class="note">No sightings yet. Your first one is waiting out there.</p>';
+  $('obsList').querySelectorAll('[data-id]').forEach(b=>b.onclick=()=>{const o=OBS.find(x=>x.id===b.dataset.id);if(o)identify(o)});
   $('obsList').querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{OBS=OBS.filter(o=>o.id!==b.dataset.rm);saveObs();obsView()});
+}
+function idHtml(o){
+  if(o.idBusy)return'<div class="idr note">Identifying…</div>';
+  if(o.idResult){const L=o.idResult.list;return`<div class="idr">${L.length?L.map((x,i)=>`<div><span>${i?'':'<b>'}${esc(x.common||x.sci)}${i?'':'</b>'} <i>${esc(x.common?x.sci:'')}</i></span><span class="pct">${Math.round(x.score*100)}%</span></div>`).join('')+(L[0].score<.3?'<p class="note" style="margin:4px 0 0">Low confidence. Try a closer photo of a leaf or flower.</p>':''):'<p class="note" style="margin:0">No plant recognized. Try a closer photo of a leaf, flower, or fruit.</p>'}<p class="note" style="margin:4px 0 0">Identified with Pl@ntNet</p></div>`}
+  return`<div class="idr">${o.idErr?`<p class="note" style="margin:0 0 6px">${esc(o.idErr)}</p>`:''}${o.idPending&&!o.idErr?'<p class="note" style="margin:0 0 6px">Waiting for Wi-Fi to identify</p>':''}<button data-id="${esc(o.id)}" style="min-height:38px;padding:6px 12px;font-size:14px">Identify plant</button></div>`;
 }
 function checklist(){
   $('checklist').innerHTML=CHECK.map((c,i)=>`<label><input type="checkbox" data-c="${i}" ${S.checks[i]?'checked':''}><span>${esc(c)}</span></label>`).join('');
@@ -433,7 +458,8 @@ let pendingPhoto=null;
 $('oPhoto').onchange=e=>{const f=e.target.files[0];if(!f)return;const img=new Image(),u=URL.createObjectURL(f);img.onload=()=>{const k=Math.min(1,720/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);c.getContext('2d').drawImage(img,0,0,c.width,c.height);pendingPhoto=c.toDataURL('image/jpeg',.7);URL.revokeObjectURL(u);$('oPhotoNote').textContent='Photo ready ✓'};img.onerror=()=>toast('Could not read that photo');img.src=u};
 $('oSave').onclick=()=>{
   const id=$('oSp').value,note=$('oNote').value.trim();
-  OBS.push({id:'o'+Date.now(),t:Date.now(),species:id,note,photo:pendingPhoto,ll:pos?pos.ll:null,trail:T().name});saveObs();
+  const ob={id:'o'+Date.now(),t:Date.now(),species:id,note,photo:pendingPhoto,ll:pos?pos.ll:null,trail:T().name};OBS.push(ob);saveObs();
+  if(ob.photo&&S.plantKey){if(navigator.onLine&&!framed)setTimeout(()=>identify(ob),50);else ob.idPending=true}
   if(id!=='other'&&!S.found[id]){S.found[id]={t:Date.now(),trail:T().name};S.xp+=25;toast('Logged · new Field Guide discovery +25 XP')}else{S.xp+=5;toast('Sighting saved +5 XP')}
   save();rank();guide();$('oNote').value='';pendingPhoto=null;$('oPhoto').value='';$('oPhotoNote').textContent='On iPhone, Add photo lets you take a picture or choose one from Photos.';obsView();
 };
@@ -454,12 +480,68 @@ function parseGPX(text,fname){
 $('gpxIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const t=parseGPX(await f.text(),f.name);S.imported.push(t);S.active=t.id;save();allTrails();resetHike();trailsView();toast('Imported '+t.name+(S.sat?'. Tap Download satellite maps to add its imagery':''))}catch(err){toast(err.message)}e.target.value=''};
 
 /* ---------- backup ---------- */
-const backup=withPhotos=>JSON.stringify({app:'wildbound',v:1,state:S,obs:withPhotos?OBS:OBS.map(o=>Object.assign({},o,{photo:null}))});
+const backup=withPhotos=>JSON.stringify({app:'wildbound',v:1,state:Object.assign({},S,{plantKey:undefined}),obs:withPhotos?OBS:OBS.map(o=>Object.assign({},o,{photo:null}))});
 $('copyBk').onclick=async()=>{try{await navigator.clipboard.writeText(backup(false));toast('Backup copied. Paste it into Notes to keep it safe.')}catch(e){toast('Copy was blocked on this device')}};
 if(!framed){$('dlBk').hidden=false;$('dlBk').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([backup(true)],{type:'application/json'}));a.download='wildbound-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click()}}
 $('restoreIn').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const d=JSON.parse(await f.text());if(d.app!=='wildbound')throw 0;S=Object.assign(S,d.state);OBS=d.obs||[];save();saveObs();allTrails();boot2();toast('Backup restored')}catch(err){toast('That isn\'t a Wildbound backup')}e.target.value=''};
 
 $('installText').textContent=framed?'This is a preview. Here you can try everything with Simulate walk, but live GPS is blocked inside this preview. To use real GPS on the trail, host the Wildbound files on a free web host (such as GitHub Pages), open the link in Safari, then tap Share › Add to Home Screen. After opening it once on Wi-Fi, it works with no signal.':(navigator.standalone?'Installed ✓. Wildbound and all your trails are saved on this phone and work with no signal.':'In Safari, tap Share › Add to Home Screen. After you open it once on Wi-Fi, Wildbound works with no signal.');
+
+/* ---------- weather (National Weather Service) ---------- */
+const ago=t=>{const m=Math.round((Date.now()-t)/60000);return m<1?'just now':m<60?m+' min ago':m<1440?Math.round(m/60)+' hr ago':Math.round(m/1440)+' days ago'};
+function renderWeather(msg){
+  const w=(S.weather||{})[T().id];
+  if(!w){$('wxBody').innerHTML=`<p class="note">${esc(msg||'Open the app on Wi-Fi to load the forecast.')}</p>`;return}
+  const today=w.periods.find(p=>p.day),hot=today&&today.unit==='F'&&today.temp>=95;
+  $('wxBody').innerHTML=(w.alerts||[]).map(a=>`<div class="alert">⚠ ${esc(a.event)}${a.headline?`<div style="font-weight:400;font-size:14px">${esc(a.headline)}</div>`:''}</div>`).join('')+
+   `<div class="wx">${w.periods.map(p=>`<div><small>${esc(p.name)}</small><b>${esc(p.temp)}°${esc(p.unit)}</b><small>${esc(p.short)}</small>${p.pop!=null?`<small>Rain ${esc(p.pop)}%</small>`:''}<small>Wind ${esc(p.wind)}</small></div>`).join('')}</div>`+
+   (hot&&!S.hot?`<div class="row" style="margin-top:10px"><button class="grow" id="wxHot">High of ${esc(today.temp)}°F today. Turn on Hot day mode</button></div>`:'')+
+   `<p class="note" style="margin:8px 0 0">${msg?esc(msg)+' · ':''}Updated ${ago(w.t)}${Date.now()-w.t>6*3600e3?' (may be out of date)':''} · National Weather Service${w.place?' · near '+esc(w.place):''}</p>`;
+  const hb=$('wxHot');if(hb)hb.onclick=()=>{S.hot=true;save();water();renderWeather()};
+}
+let wxBusy=false;
+async function loadWeather(force){
+  renderWeather();const t=T(),w=(S.weather||{})[t.id];
+  if(framed){renderWeather('Weather loads in the installed app');return}
+  if(!navigator.onLine){if(force)renderWeather('No connection. Showing the last saved forecast');return}
+  if(wxBusy||(!force&&w&&Date.now()-w.t<3600e3))return;
+  wxBusy=true;$('wxBtn').textContent='Loading…';
+  try{
+    const ll=t.pts[0],q=ll[0].toFixed(4)+','+ll[1].toFixed(4);
+    const pr=await fetch('https://api.weather.gov/points/'+q);if(!pr.ok)throw 0;const p=await pr.json();
+    const fr=await fetch(p.properties.forecast);if(!fr.ok)throw 0;const f=await fr.json();
+    let alerts=[];try{const a=await (await fetch('https://api.weather.gov/alerts/active?point='+q)).json();alerts=(a.features||[]).slice(0,3).map(x=>({event:x.properties.event,headline:x.properties.headline}))}catch(_){}
+    S.weather=S.weather||{};S.weather[t.id]={t:Date.now(),place:p.properties.relativeLocation?.properties?.city||'',alerts,
+      periods:(f.properties.periods||[]).slice(0,6).map(x=>({name:x.name,temp:x.temperature,unit:x.temperatureUnit,short:x.shortForecast,wind:(x.windSpeed||'')+' '+(x.windDirection||''),day:x.isDaytime,pop:x.probabilityOfPrecipitation?.value??null}))};
+    save();if(T().id===t.id)renderWeather();
+  }catch(e){renderWeather('Couldn\'t reach the weather service. Try again in a bit')}
+  wxBusy=false;$('wxBtn').textContent='Refresh';
+}
+$('wxBtn').onclick=()=>loadWeather(true);
+
+/* ---------- plant ID (Pl@ntNet) ---------- */
+const PLANT_MATCH=[['Carnegiea gigantea','saguaro'],['Parkinsonia','paloverde'],['Larrea tridentata','creosote'],['Cylindropuntia bigelovii','cholla'],['Fouquieria splendens','ocotillo'],['Prosopis','mesquite']];
+$('pnSave').onclick=()=>{S.plantKey=$('pnKey').value.trim();save();$('pnNote').textContent=S.plantKey?'Saved ✓ Your key stays only on this phone.':'Key removed.';runIdQueue()};
+async function identify(o){
+  if(!o.photo)return;
+  if(!S.plantKey){toast('Add your free Pl@ntNet key on the Trails tab first');go('trails');return}
+  if(framed){toast('Plant ID works in the installed app');return}
+  if(!navigator.onLine){o.idPending=true;saveObs();obsView();toast('Saved. It will identify when you\'re back on Wi-Fi');return}
+  o.idBusy=true;o.idErr=null;obsView();
+  try{
+    const blob=await (await fetch(o.photo)).blob(),fd=new FormData();fd.append('images',blob,'photo.jpg');fd.append('organs','auto');
+    const r=await fetch('https://my-api.plantnet.org/v2/identify/all?include-related-images=false&nb-results=3&lang=en&api-key='+encodeURIComponent(S.plantKey),{method:'POST',body:fd});
+    if(r.status===404){o.idResult={t:Date.now(),list:[]}}
+    else if(!r.ok){o.idErr=r.status===401||r.status===403?'Pl@ntNet didn\'t accept your key. Check the key and your authorized domain.':r.status===429?'You\'ve used today\'s 500 free IDs. Try again tomorrow.':'Pl@ntNet had a problem. Try again later.'}
+    else{const j=await r.json();o.idResult={t:Date.now(),list:(j.results||[]).slice(0,3).map(x=>({sci:x.species?.scientificNameWithoutAuthor||'',common:(x.species?.commonNames||[])[0]||'',score:x.score||0}))};
+      const top=o.idResult.list[0];if(top&&top.score>=.3){const m=PLANT_MATCH.find(([n])=>top.sci.startsWith(n));if(m&&!S.found[m[1]]){S.found[m[1]]={t:Date.now(),trail:o.trail||T().name};S.xp+=25;save();rank();guide();toast('Identified · new Field Guide discovery +25 XP')}}}
+    o.idPending=false;
+  }catch(e){o.idPending=true;o.idErr='Couldn\'t connect. It will try again when you\'re online.'}
+  o.idBusy=false;saveObs();obsView();
+}
+let idRunning=false;
+async function runIdQueue(){if(idRunning||!navigator.onLine||!S.plantKey||framed)return;idRunning=true;for(const o of OBS.filter(o=>o.idPending&&o.photo))await identify(o);idRunning=false}
+window.addEventListener('online',()=>{runIdQueue();loadWeather()});
 
 /* ---------- pan & zoom ---------- */
 let dragged=false;
@@ -512,7 +594,7 @@ $('gpsBtn').onclick=startGPS;$('simBtn').onclick=startSim;$('resetBtn').onclick=
 $('drinkBtn').onclick=()=>{S.water=Math.min(100,S.water+40);warned=false;save();water();toast('Nice. Keep sipping regularly.')};
 $('hotBtn').onclick=()=>{S.hot=!S.hot;save();water()};
 const ro=new ResizeObserver(()=>{drawMap();drawProf()});ro.observe($('mapFig'));
-function boot2(){allTrails();if(!TRAILS.find(t=>t.id===S.active))S.active='tv';satUI();rank();water();guide();checklist();stats();drawMap();obsView()}
+function boot2(){allTrails();if(!TRAILS.find(t=>t.id===S.active))S.active='tv';satUI();rank();$('pnKey').value=S.plantKey||'';loadWeather();runIdQueue();water();guide();checklist();stats();drawMap();obsView()}
 openDB().then(async()=>{const s=await dget('state'),o=await dget('obs');if(s)S=Object.assign(S,s);if(o)OBS=o;boot2()});
 boot2();
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
